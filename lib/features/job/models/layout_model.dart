@@ -258,6 +258,18 @@ class LayoutFiller {
   Map<String, dynamic> toJson() => _$LayoutFillerToJson(this);
 }
 
+/// How much a failed [LayoutCheck] matters.
+enum CheckSeverity {
+  /// A real defect, e.g. a hob with no cabinet under it.
+  @JsonValue('error')
+  error,
+
+  /// Usual practice that can be broken on purpose, e.g. a wall unit over a
+  /// fridge gap.
+  @JsonValue('advice')
+  advice,
+}
+
 /// One line of the engine's checklist, e.g. "Sink base centred on the window".
 @JsonSerializable(checked: true, disallowUnrecognizedKeys: true)
 class LayoutCheck {
@@ -267,7 +279,26 @@ class LayoutCheck {
   @JsonKey(required: true, disallowNullValue: true)
   final bool passed;
 
-  const LayoutCheck({required this.label, required this.passed});
+  /// Layouts saved before severities existed read as [CheckSeverity.error].
+  @JsonKey(unknownEnumValue: CheckSeverity.error)
+  final CheckSeverity severity;
+
+  /// On failure: what to change, in plain words.
+  final String? detail;
+
+  /// On failure: the cabinets at fault, as indexes into [JobLayout.items].
+  final List<int> itemIndexes;
+
+  const LayoutCheck({
+    required this.label,
+    required this.passed,
+    this.severity = CheckSeverity.error,
+    this.detail,
+    this.itemIndexes = const [],
+  });
+
+  bool get isError => !passed && severity == CheckSeverity.error;
+  bool get isAdvice => !passed && severity == CheckSeverity.advice;
 
   factory LayoutCheck.fromJson(Map<String, dynamic> json) =>
       _$LayoutCheckFromJson(json);

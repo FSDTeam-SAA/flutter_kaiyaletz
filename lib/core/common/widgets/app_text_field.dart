@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/app_colors.dart';
@@ -132,10 +132,7 @@ class _AppTextFieldState extends State<AppTextField> {
               obscuringCharacter: '*',
               keyboardType: widget.isPassword
                   ? .visiblePassword
-                  : (widget.keyboardType ??
-                        (multiline
-                            ? .multiline
-                            : .text)),
+                  : (widget.keyboardType ?? (multiline ? .multiline : .text)),
               textInputAction: widget.textInputAction,
               maxLines: widget.isPassword ? 1 : widget.maxLines,
               minLines: widget.minLines,

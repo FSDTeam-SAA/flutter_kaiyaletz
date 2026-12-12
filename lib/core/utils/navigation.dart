@@ -1,5 +1,5 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Transition styles for [AppNav], mirroring GetX's `Transition` enum.
 enum NavTransition { fade, rightToLeft, leftToRight, upToDown, downToUp, none }

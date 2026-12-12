@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_kaiyaletz/core/utils/gap.dart';
 
 /// Full-screen, pinch-to-zoom product image viewer.

@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_kaiyaletz/core/utils/app_snackbar.dart';
 import 'package:flutter_kaiyaletz/core/utils/date_formatter.dart';
 import 'package:flutter_kaiyaletz/core/utils/gap.dart';
@@ -13,11 +16,13 @@ import 'package:flutter_kaiyaletz/features/catalog/controller/catalog_cotroller.
 import 'package:flutter_kaiyaletz/features/job/controller/job_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/common/widgets/app_dialog.dart';
 import '../../../core/common/widgets/app_text_field.dart';
 import '../../../core/common/widgets/summary_card.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../catalog/model/catalog_model.dart';
+import '../models/layout_model.dart';
 import '../widgets/elevation_view.dart';
 import '../widgets/estimate_table.dart';
 import '../widgets/proposal_view.dart';
@@ -331,6 +336,10 @@ class AiLayoutStep extends ConsumerStatefulWidget {
 }
 
 class _AiLayoutStepState extends ConsumerState<AiLayoutStep> {
+  /// Cabinet highlighted on the walls, as an index into the layout's items.
+  int? _highlight;
+  bool _showAllChecks = false;
+
   @override
   void initState() {
     super.initState();
@@ -342,88 +351,355 @@ class _AiLayoutStepState extends ConsumerState<AiLayoutStep> {
     });
   }
 
+  /// Highlights the next cabinet [check] is about; repeat taps cycle
+  /// through them.
+  void _showIssue(LayoutCheck check) {
+    final at = check.itemIndexes;
+    final i = at.indexOf(_highlight ?? -1);
+    setState(() => _highlight = at[(i + 1) % at.length]);
+  }
+
+  Future<void> _regenerate() async {
+    if (ref.read(jobProvider).layout != null) {
+      final ok = await AppDialogs.confirm(
+        context,
+        title: 'Try another arrangement?',
+        message:
+            'The AI will plan the cabinets again. Your current layout '
+            'will be replaced.',
+        confirmLabel: 'Try again',
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() => _highlight = null);
+    ref.read(jobProvider.notifier).generateLayout();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final room = ref.watch(jobProvider.select((s) => s.roomDraft));
     final layout = ref.watch(jobProvider.select((s) => s.layout));
     final busy = ref.watch(jobProvider.select((s) => s.isGeneratingLayout));
-    final notifier = ref.read(jobProvider.notifier);
+    final highlight =
+        layout != null &&
+            _highlight != null &&
+            _highlight! < layout.items.length
+        ? _highlight
+        : null;
 
-    final wallCount = layout?.items.map((i) => i.wallId).toSet().length ?? 0;
-    final status = busy
-        ? 'Placing your cabinets…'
-        : layout == null
-        ? 'Layout not generated yet'
-        : '${layout.items.length} cabinets placed on $wallCount '
-              '${wallCount == 1 ? 'wall' : 'walls'}';
+    // Errors first, then advice.
+    final issues = [
+      ...?layout?.checks.where((c) => c.isError),
+      ...?layout?.checks.where((c) => c.isAdvice),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Gap(h: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceCream,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            children: [
-              const Icon(
-                Icons.auto_awesome_outlined,
-                size: 32,
-                color: AppColors.primary,
+        _LayoutHeader(layout: layout, busy: busy),
+        if (!busy && layout != null) ...[
+          if (room != null)
+            for (var w = 0; w < room.walls.length; w++) ...[
+              Gap(h: 12),
+              WallElevation(
+                room: room,
+                layout: layout,
+                wallIndex: w,
+                selected: highlight,
+                onTapItem: (n) => setState(() => _highlight = n),
               ),
-              Gap(h: 8),
-              Text('Layout Engine', style: AppTextStyles.listTitle),
-              Gap(h: 4),
-              Text(status, style: AppTextStyles.bodySmall),
-              if (!busy && layout != null) ...[
-                Gap(h: 4),
-                Text(
-                  layout.aiModel != null
-                      ? 'Planned by AI (${layout.aiModel}), checked by the layout rules'
-                      : 'Planned by the layout rules (AI unavailable)',
-                  style: AppTextStyles.caption,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-              if (busy) ...[
-                Gap(h: 12),
-                const LinearProgressIndicator(
-                  color: AppColors.primary,
-                  backgroundColor: AppColors.progressEmpty,
-                ),
-              ],
             ],
-          ),
-        ),
-        if (layout != null) ...[
           Gap(h: 16),
-          for (final check in layout.checks)
-            _ResultRow(
-              icon: check.passed ? Icons.check_circle : Icons.cancel_outlined,
-              color: check.passed ? AppColors.success : AppColors.error,
-              text: check.label,
+          _CheckSummary(checks: layout.checks),
+          for (final check in issues)
+            _IssueTile(
+              check: check,
+              onTap: check.itemIndexes.isEmpty ? null : () => _showIssue(check),
             ),
-          for (final warning in layout.warnings)
+          for (final note in layout.warnings)
             _ResultRow(
-              icon: Icons.warning_amber_rounded,
-              color: AppColors.primaryDark,
-              text: warning,
+              icon: Icons.info_outline,
+              color: AppColors.textMeta,
+              text: note,
             ),
+          if (layout.checks.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () =>
+                    setState(() => _showAllChecks = !_showAllChecks),
+                icon: Icon(
+                  _showAllChecks ? Icons.expand_less : Icons.expand_more,
+                  size: 18,
+                ),
+                label: Text(
+                  _showAllChecks
+                      ? 'Hide checks'
+                      : 'See all ${layout.checks.length} checks',
+                ),
+              ),
+            ),
+          if (_showAllChecks)
+            for (final check in layout.checks)
+              _ResultRow(
+                icon: check.passed
+                    ? Icons.check_circle
+                    : check.isAdvice
+                    ? Icons.error_outline
+                    : Icons.cancel_outlined,
+                color: _checkColor(check),
+                text: check.label,
+              ),
         ],
         if (!busy) ...[
           Gap(h: 8),
           Align(
             child: TextButton.icon(
-              onPressed: notifier.generateLayout,
+              onPressed: _regenerate,
               icon: const Icon(Icons.refresh, size: 18),
-              label: Text(layout == null ? 'Generate layout' : 'Regenerate'),
+              label: Text(
+                layout == null ? 'Generate layout' : 'Try another arrangement',
+              ),
             ),
           ),
         ],
       ],
+    );
+  }
+}
+
+Color _checkColor(LayoutCheck check) => check.passed
+    ? AppColors.success
+    : check.isAdvice
+    ? AppColors.statusInProgress
+    : AppColors.error;
+
+class _LayoutHeader extends StatelessWidget {
+  const _LayoutHeader({required this.layout, required this.busy});
+
+  final JobLayout? layout;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = this.layout;
+    final wallCount = layout?.items.map((i) => i.wallId).toSet().length ?? 0;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceCream,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.auto_awesome_outlined,
+            size: 32,
+            color: AppColors.primary,
+          ),
+          Gap(h: 8),
+          Text('Your kitchen layout', style: AppTextStyles.listTitle),
+          Gap(h: 4),
+          if (busy)
+            const _GeneratingStatus()
+          else if (layout == null)
+            Text('Layout not generated yet', style: AppTextStyles.bodySmall)
+          else ...[
+            Text(
+              '${layout.items.length} cabinets placed on $wallCount '
+              '${wallCount == 1 ? 'wall' : 'walls'}',
+              style: AppTextStyles.bodySmall,
+            ),
+            Gap(h: 4),
+            Text(
+              layout.aiModel != null
+                  ? 'Planned by AI · checked against kitchen rules'
+                  : 'Planned by kitchen rules',
+              style: AppTextStyles.caption,
+              textAlign: TextAlign.center,
+            ),
+            if (kDebugMode && layout.aiModel != null)
+              Text(
+                layout.aiModel!,
+                style: AppTextStyles.caption,
+                textAlign: TextAlign.center,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Progress text while the layout is built (25–50 s), so the wait doesn't
+/// look stuck. Timed, not reported by the backend.
+class _GeneratingStatus extends StatefulWidget {
+  const _GeneratingStatus();
+
+  @override
+  State<_GeneratingStatus> createState() => _GeneratingStatusState();
+}
+
+class _GeneratingStatusState extends State<_GeneratingStatus> {
+  static const _stages = [
+    'Reading your walls…',
+    'Placing the sink and hob…',
+    'Fitting base cabinets…',
+    'Hanging wall cabinets…',
+    'Checking clearances…',
+    'Almost there…',
+  ];
+
+  int _stage = 0;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (_stage < _stages.length - 1) setState(() => _stage++);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(_stages[_stage], style: AppTextStyles.bodySmall),
+        Gap(h: 12),
+        const LinearProgressIndicator(
+          color: AppColors.primary,
+          backgroundColor: AppColors.progressEmpty,
+        ),
+        Gap(h: 8),
+        Text(
+          'This usually takes under a minute.',
+          style: AppTextStyles.caption,
+        ),
+      ],
+    );
+  }
+}
+
+/// One line saying whether the layout is ready, e.g. "1 problem to fix".
+class _CheckSummary extends StatelessWidget {
+  const _CheckSummary({required this.checks});
+
+  final List<LayoutCheck> checks;
+
+  @override
+  Widget build(BuildContext context) {
+    if (checks.isEmpty) return const SizedBox.shrink();
+
+    final errors = checks.where((c) => c.isError).length;
+    final advice = checks.where((c) => c.isAdvice).length;
+    final passed = checks.where((c) => c.passed).length;
+
+    final (icon, color, title) = errors > 0
+        ? (
+            Icons.cancel,
+            AppColors.error,
+            '$errors ${errors == 1 ? 'problem' : 'problems'} to fix',
+          )
+        : advice > 0
+        ? (
+            Icons.error,
+            AppColors.statusInProgress,
+            '$advice ${advice == 1 ? 'suggestion' : 'suggestions'} to review',
+          )
+        : (Icons.check_circle, AppColors.success, 'Layout looks good');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 22, color: color),
+          Gap(w: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppTextStyles.listTitle),
+                Text(
+                  '$passed of ${checks.length} checks passed'
+                  '${errors + advice > 0 ? '. You can also fix these in Design.' : ''}',
+                  style: AppTextStyles.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A failed check with what to do about it. Tapping it highlights the
+/// cabinets at fault.
+class _IssueTile extends StatelessWidget {
+  const _IssueTile({required this.check, this.onTap});
+
+  final LayoutCheck check;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              check.isAdvice ? Icons.error_outline : Icons.cancel_outlined,
+              size: 18,
+              color: _checkColor(check),
+            ),
+            Gap(w: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    check.label,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (check.detail != null)
+                    Text(check.detail!, style: AppTextStyles.bodySmall),
+                ],
+              ),
+            ),
+            if (onTap != null)
+              const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Icon(
+                  Icons.visibility_outlined,
+                  size: 18,
+                  color: AppColors.primary,
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

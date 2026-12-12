@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../constants/assets_const.dart' hide Icons;
 import '../../theme/app_colors.dart';

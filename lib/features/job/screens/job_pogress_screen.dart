@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_kaiyaletz/core/common/widgets/app_dialog.dart';
 import 'package:flutter_kaiyaletz/core/common/widgets/widgets.dart';
 import 'package:flutter_kaiyaletz/core/utils/app_snackbar.dart';
 import 'package:flutter_kaiyaletz/core/utils/d_print.dart';
@@ -46,7 +47,12 @@ class JobPogressScreen extends ConsumerWidget {
             ? "Continue to ${jobStepNames[currentStep]}"
             : "Download",
         onAsyncPressed: hasNext
-            ? () => ref.read(jobProvider.notifier).continueStep()
+            ? () async {
+                if (currentStep == 5 && !await _confirmLayout(context, ref)) {
+                  return;
+                }
+                await ref.read(jobProvider.notifier).continueStep();
+              }
             : () async {
                 final state = ref.read(jobProvider);
                 final proposal = state.proposal;
@@ -65,4 +71,21 @@ class JobPogressScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// AI Layout → Continue while the layout still has errors: asks first, since
+/// they can also be fixed by moving cabinets in Design.
+Future<bool> _confirmLayout(BuildContext context, WidgetRef ref) async {
+  final errors =
+      ref.read(jobProvider).layout?.checks.where((c) => c.isError).length ?? 0;
+  if (errors == 0) return true;
+  return AppDialogs.confirm(
+    context,
+    title: errors == 1 ? '1 problem left' : '$errors problems left',
+    message:
+        'You can fix ${errors == 1 ? 'it' : 'them'} in Design by moving '
+        'cabinets, or try another arrangement here.',
+    cancelLabel: 'Stay here',
+    confirmLabel: 'Continue',
+  );
 }

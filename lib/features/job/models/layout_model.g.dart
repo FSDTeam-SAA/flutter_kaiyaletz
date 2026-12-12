@@ -162,16 +162,50 @@ LayoutCheck _$LayoutCheckFromJson(Map<String, dynamic> json) =>
     $checkedCreate('LayoutCheck', json, ($checkedConvert) {
       $checkKeys(
         json,
-        allowedKeys: const ['label', 'passed'],
+        allowedKeys: const [
+          'label',
+          'passed',
+          'severity',
+          'detail',
+          'itemIndexes',
+        ],
         requiredKeys: const ['label', 'passed'],
         disallowNullValues: const ['label', 'passed'],
       );
       final val = LayoutCheck(
         label: $checkedConvert('label', (v) => v as String),
         passed: $checkedConvert('passed', (v) => v as bool),
+        severity: $checkedConvert(
+          'severity',
+          (v) =>
+              $enumDecodeNullable(
+                _$CheckSeverityEnumMap,
+                v,
+                unknownValue: CheckSeverity.error,
+              ) ??
+              CheckSeverity.error,
+        ),
+        detail: $checkedConvert('detail', (v) => v as String?),
+        itemIndexes: $checkedConvert(
+          'itemIndexes',
+          (v) =>
+              (v as List<dynamic>?)?.map((e) => (e as num).toInt()).toList() ??
+              const [],
+        ),
       );
       return val;
     });
 
 Map<String, dynamic> _$LayoutCheckToJson(LayoutCheck instance) =>
-    <String, dynamic>{'label': instance.label, 'passed': instance.passed};
+    <String, dynamic>{
+      'label': instance.label,
+      'passed': instance.passed,
+      'severity': _$CheckSeverityEnumMap[instance.severity]!,
+      'detail': instance.detail,
+      'itemIndexes': instance.itemIndexes,
+    };
+
+const _$CheckSeverityEnumMap = {
+  CheckSeverity.error: 'error',
+  CheckSeverity.advice: 'advice',
+};

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/date_formatter.dart';
@@ -46,7 +46,8 @@ class JobListView extends ConsumerWidget {
         physics: const NeverScrollableScrollPhysics(),
         itemCount: jobs.length,
         separatorBuilder: (context, index) => const SizedBox(height: 12),
-        itemBuilder: (context, index) => _JobListTile(job: jobs[index], onJobTap: onJobTap),
+        itemBuilder: (context, index) =>
+            _JobListTile(job: jobs[index], onJobTap: onJobTap),
       );
     }
 
@@ -109,9 +110,8 @@ class _JobListTile extends ConsumerWidget {
       totalSteps: jobStepNames.length,
       stepLabel: jobCtrl.jobStepLabel(job.currentStep),
       date: formatDate(job.date),
-      onTap: () => onJobTap != null
-          ? onJobTap!(job)
-          : jobCtrl.getJobById(job.id),
+      onTap: () =>
+          onJobTap != null ? onJobTap!(job) : jobCtrl.getJobById(job.id),
     );
   }
 }

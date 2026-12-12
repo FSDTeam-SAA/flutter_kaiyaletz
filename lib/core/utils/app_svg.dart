@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class AppSvg extends StatelessWidget {
@@ -26,9 +26,7 @@ class AppSvg extends StatelessWidget {
       asset,
       width: width,
       height: height,
-      colorFilter: color != null
-          ? ColorFilter.mode(color!, .srcIn)
-          : null,
+      colorFilter: color != null ? ColorFilter.mode(color!, .srcIn) : null,
       fit: .contain,
     );
   }

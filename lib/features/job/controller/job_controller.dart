@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_kaiyaletz/core/utils/app_snackbar.dart';
 import 'package:flutter_kaiyaletz/core/utils/d_print.dart';
 import 'package:flutter_kaiyaletz/core/utils/navigation.dart';
@@ -44,6 +44,11 @@ class JobState {
 
   final Map<String, int> selectedQty;
 
+  /// Products as last saved to the job. Continue on Select Product skips
+  /// the save when [selectedQty] still matches, because a save makes the
+  /// backend drop the layout (and the next step regenerate it).
+  final Map<String, int> savedQty;
+
   /// Room being captured/edited in steps 2–3. Saved on Measurements → Continue.
   final RoomSpec? roomDraft;
 
@@ -77,6 +82,7 @@ class JobState {
     this.jobStepTitle = '',
     this.currentStep,
     this.selectedQty = const {},
+    this.savedQty = const {},
     this.roomDraft,
     this.layout,
     this.isGeneratingLayout = false,
@@ -106,6 +112,7 @@ class JobState {
     int? currentStep,
 
     Map<String, int>? selectedQty,
+    Map<String, int>? savedQty,
     RoomSpec? roomDraft,
     bool clearRoomDraft = false,
     JobLayout? layout,
@@ -131,6 +138,7 @@ class JobState {
       jobStepTitle: jobStepTitle ?? this.jobStepTitle,
       currentStep: currentStep ?? this.currentStep,
       selectedQty: selectedQty ?? this.selectedQty,
+      savedQty: savedQty ?? this.savedQty,
       roomDraft: clearRoomDraft ? null : (roomDraft ?? this.roomDraft),
       layout: clearLayout ? null : (layout ?? this.layout),
       isGeneratingLayout: isGeneratingLayout ?? this.isGeneratingLayout,
@@ -268,6 +276,10 @@ class JobController extends Notifier<JobState> {
       (s) {
         final step = s.data.currentStep.clamp(1, jobStepNames.length);
         final layout = s.data.design?.layout ?? s.data.aiLayout?.layoutData;
+        final qty = <String, int>{
+          for (final p in s.data.selectedProducts ?? const [])
+            p.productId.id: p.quantity,
+        };
 
         state = state.copyWith(
           singleJob: s.data,
@@ -275,10 +287,8 @@ class JobController extends Notifier<JobState> {
           jobStepTitle: jobStepNames[step - 1],
           roomDraft: s.data.measurements?.room,
           clearRoomDraft: s.data.measurements?.room == null,
-          selectedQty: {
-            for (final p in s.data.selectedProducts ?? const [])
-              p.productId.id: p.quantity,
-          },
+          selectedQty: qty,
+          savedQty: qty,
           layout: layout,
           clearLayout: layout == null,
           installationCharge:
@@ -373,7 +383,11 @@ class JobController extends Notifier<JobState> {
       return false;
     }
     if (jobId == null) return false;
+    if (state.layout != null && mapEquals(state.selectedQty, state.savedQty)) {
+      return true; // unchanged: keep the layout
+    }
 
+    final selected = state.selectedQty;
     final result = await ref
         .read(jobRepo)
         .saveSelectedProducts(
@@ -384,10 +398,16 @@ class JobController extends Notifier<JobState> {
               SelectedProductInput(productId: id, quantity: qty),
           ],
         );
-    return result.fold((f) {
-      AppSnackbar.error(f.message);
-      return false;
-    }, (_) => _inputsChanged());
+    return result.fold(
+      (f) {
+        AppSnackbar.error(f.message);
+        return false;
+      },
+      (_) {
+        state = state.copyWith(savedQty: selected);
+        return _inputsChanged();
+      },
+    );
   }
 
   /// The backend drops the layout when walls or products change; match it.
