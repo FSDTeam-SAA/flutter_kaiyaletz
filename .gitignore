@@ -45,5 +45,9 @@ app.*.map.json
 /android/app/release
 
 devtools_options.yaml
-config.bat
 node_modules
+
+# env files (secrets) - restored after malware removed the rule
+.env
+.env.*
+!.env.example
